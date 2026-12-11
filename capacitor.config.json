@@ -1,0 +1,6 @@
+{
+  "appId": "ar.elias.cuentasclaras",
+  "appName": "Cuentas claras",
+  "webDir": "www",
+  "android": { "adjustMarginsForEdgeToEdge": "force" }
+}

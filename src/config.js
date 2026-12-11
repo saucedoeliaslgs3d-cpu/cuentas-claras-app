@@ -1,0 +1,2 @@
+export const SUPABASE_URL = 'https://tgdltkfswpcudwhhxfuw.supabase.co';
+export const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRnZGx0a2Zzd3BjdWR3aGh4ZnV3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU5MzQ1MzMsImV4cCI6MjEwMTUxMDUzM30.L2_S4V64sAMKtCiex1jYl9j1sjeqCp0q4OOcPeduNZw';

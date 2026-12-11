@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Cuentas claras</string>
+    <string name="title_activity_main">Cuentas claras</string>
+    <string name="package_name">ar.elias.cuentasclaras</string>
+    <string name="custom_url_scheme">ar.elias.cuentasclaras</string>
+</resources>
