@@ -266,6 +266,7 @@ h2.head{display:block;font-size:clamp(28px,8vw,40px);line-height:1.05;letter-spa
 <label class="drop" id="drop">Elegir PDF<input type="file" id="file" accept="application/pdf"></label>
 <div id="upst"></div><div id="review"></div></div>
 <div class="card" id="avCard"><h2>Avisos</h2><div id="avCierres"></div><label class="chk" id="avOnW" hidden><input type="checkbox" id="avOn"> Avisarme en el celu antes de cada vencimiento y cuando cierre una tarjeta</label><p class="lbl" id="avEstado"></p><ul class="avl" id="avList"></ul></div>
+<div class="card" id="debCard"><h2>Débitos automáticos</h2><p class="lbl" id="debTxt"></p><div id="debList"></div><button class="lnk" type="button" id="debAdd">Agregar un débito</button></div>
 <div class="card"><h2>Próximos 12 meses</h2><div class="proj" id="proj"></div></div>
 </div>
 <div class="card"><h2>Compras en cuotas <span id="ncu" class="t lbl"></span></h2>
@@ -312,7 +313,7 @@ const slug=s=>String(s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().re
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const ckey=c=>String(c||'').replace(/\s*\d+\s*\/\s*\d+\s*$/,'').trim().toLowerCase();
 
-let mes=HOY,view='mes',movs=[],planes=[],db=null,user=null,me=null,canWrite=true,names={},sample=null,parsed=null;
+let mes=HOY,view='mes',movs=[],planes=[],debitos=[],db=null,user=null,me=null,canWrite=true,names={},sample=null,parsed=null;
 try{const s=localStorage.getItem('np-view');if(['mes','tar','anio','hoja'].includes(s))view=s}catch(e){}
 
 // ---------- cálculo ----------
@@ -328,7 +329,15 @@ const tw=s=>slug(s).split('-').filter(w=>w&&w!=='banco');
 const mismaTarj=(a,b)=>{const x=tw(a),y=tw(b);return x.join('')===y.join('')||x.slice().sort().join(' ')===y.slice().sort().join(' ')};
 const esTarj=(m,t)=>m.tipo==='egreso'&&(String(m.id).startsWith('res-'+slug(t)+'-')||mismaTarj(m.concepto,t));
 const desdeDe=p=>p.desde||(p.ts?(d=>d.getFullYear()+'-'+pad(d.getMonth()+1))(new Date(p.ts)):p.mesUno);
-const proyMes=k=>{const L=movsMes(k),by={};for(const p of planes){if(!cuotaEn(p,k))continue;const d=desdeDe(p);if(p.origen==='resumen'?k<=d:k<d)continue;if(L.some(m=>esTarj(m,p.tarjeta)))continue;const o=by[p.tarjeta]??={id:'proy-'+slug(p.tarjeta),mes:k,tipo:'egreso',concepto:p.tarjeta,cat:'Tarjetas',monto:0,n:0,proy:true};o.monto+=p.monto;o.n++}return Object.values(by)};
+// débitos automáticos: se estiman en los meses que vienen hasta que se carga el resumen de esa tarjeta
+const debPesos=d=>d.moneda==='USD'?d.monto*(d.cot||0):d.monto;
+const debDesde=d=>{const R=movs.filter(m=>esRes(m)&&mismaTarj(m.concepto,d.tarjeta)).map(m=>m.mes).sort();const u=R[R.length-1];return u?addM(u,1):HOY};
+const debEn=(d,k)=>k>=HOY&&k>=debDesde(d);
+const proyMes=k=>{const L=movsMes(k),by={};const grp=t=>{const key=Object.keys(by).find(x=>mismaTarj(x,t))||t;return by[key]??={id:'proy-'+slug(t),mes:k,tipo:'egreso',concepto:t,cat:'Tarjetas',monto:0,n:0,debs:[],proy:true}};
+  for(const p of planes){if(!cuotaEn(p,k))continue;const d=desdeDe(p);if(p.origen==='resumen'?k<=d:k<d)continue;if(L.some(m=>esTarj(m,p.tarjeta)))continue;const o=grp(p.tarjeta);o.monto+=p.monto;o.n++}
+  for(const d of debitos){if(!debEn(d,k)||L.some(m=>esTarj(m,d.tarjeta)))continue;const o=grp(d.tarjeta);o.monto+=debPesos(d);o.debs.push(d.nombre)}
+  return Object.values(by)};
+const proyTxt=m=>['estimado',m.n?'cuotas de '+m.n+(m.n===1?' compra':' compras'):'',m.debs&&m.debs.length?'débitos: '+listar(m.debs):''].filter(Boolean).join(' · ');
 const resumenMes=k=>{const L=movsMes(k);const i=tot(L,'ingreso'),P=proyMes(k).reduce((s,x)=>s+x.monto,0),e=tot(L,'egreso')+P;return{i,e,s:i-e,n:L.length+(P?1:0),p:P}};
 
 // ---------- render ----------
@@ -353,7 +362,7 @@ function rStrip(){
 }
 function nameOf(id){if(!id)return '';if(id===me)return 'vos';return names[id]||''}
 function rowHTML(m,prevL){
-  if(m.proy)return `<button class="row" data-proy="1"><span class="c">${esc(m.concepto)}<small>estimado · cuotas que vienen de resúmenes anteriores (${m.n} ${m.n===1?'compra':'compras'})</small></span><span class="m neg">${fmt(m.monto)}<small class="mut">se reemplaza al cargar el resumen</small></span></button>`;
+  if(m.proy)return `<button class="row" data-proy="1"><span class="c">${esc(m.concepto)}<small>${esc(proyTxt(m))}</small></span><span class="m neg">${fmt(m.monto)}<small class="mut">se reemplaza al cargar el resumen</small></span></button>`;
   const who=nameOf(m.por);
   const meta=[m.fijo?'fijo':'',m.tarjeta?'con '+m.tarjeta+(m.compra?' el '+fecL(m.compra):'')+' · se reemplaza con el resumen':'',incTxt(m),m.compartido?'compartido, '+m.compartido.parte+'% de '+fmt(m.compartido.total):'',m.nota&&m.nota!=='importado de la planilla'?m.nota:'',who?'por '+who:''].filter(Boolean).map(esc).join(' · ');
   let d='';const p=prevL.filter(x=>x.tipo===m.tipo&&ckey(x.concepto)===ckey(m.concepto));
@@ -375,7 +384,7 @@ const venc=m=>{if(m.vence){const[y,mo,d]=m.vence.split('-').map(Number);return{d
 const hoyISO=HOY+'-'+pad(today.getDate());
 const listar=a=>a.length<=1?(a[0]||''):a.slice(0,-1).join(', ')+' y '+a[a.length-1];
 function payRow(m,tipo){
-  if(m.proy)return `<div class="prow"><span class="tick est" aria-hidden="true"></span><button class="row" data-proy="1"><span class="c">${esc(m.concepto)}<small>cuotas estimadas · se reemplaza al cargar el resumen</small></span><span class="m neg">${fmt(m.monto)}</span></button></div>`;
+  if(m.proy)return `<div class="prow"><span class="tick est" aria-hidden="true"></span><button class="row" data-proy="1"><span class="c">${esc(m.concepto)}<small>${esc(proyTxt(m))} · se reemplaza al cargar el resumen</small></span><span class="m neg">${fmt(m.monto)}</span></button></div>`;
   const ok=pagado(m),v=venc(m),who=nameOf(m.por);
   let tag='';if(v&&!ok)tag=v.iso<hoyISO?`<span class="tag late">venció el ${v.d}/${v.mo}</span>`:`<span class="tag">vence el ${v.d}/${v.mo}</span>`;
   const meta=[m.cat&&m.cat!=='Otros'?m.cat:'',m.fijo?'fijo':'',m.tarjeta?'con '+m.tarjeta:'',incTxt(m),m.compartido?'compartido '+m.compartido.parte+'%':'',who?'cargó '+who:''].filter(Boolean).map(esc).join(' · ');
@@ -483,7 +492,7 @@ function rNext(){
   $('#nnote').textContent=falt.length?`Sumé los fijos de ${mName(mes)} que todavía no cargaron en ${mName(k)}, con el mismo monto.`:'';
 }
 function rTar(){
-  rAvisos();
+  rAvisos();rDeb();
   let t=0;for(const p of planes)t+=restante(p,mes)*p.monto;
   $('#pend').textContent=fmt(t);
   const act=planes.filter(p=>restante(p,mes)>0);
@@ -522,7 +531,7 @@ function rAnio(){
 function rHoja(){
   const y=mes.slice(0,4),ks=[...Array(12)].map((_,i)=>y+'-'+pad(i+1));
   const L=movsV().filter(m=>m.mes.startsWith(y));
-  for(const k of ks)for(const x of proyMes(k))L.push({...x,concepto:x.concepto+' (cuotas previstas)'});
+  for(const k of ks)for(const x of proyMes(k))L.push({...x,concepto:x.concepto+' (estimado)'});
   $('#hlab').textContent=y;
   const build=tipo=>{const r={};for(const m of L){if(m.tipo!==tipo)continue;const k=ckey(m.concepto);const o=r[k]??={name:m.concepto.replace(/\s*\d+\s*\/\s*\d+\s*$/,'').trim(),cat:m.cat||'Otros',last:'',v:{},t:0};if(m.mes>=o.last){o.last=m.mes;o.name=m.concepto.replace(/\s*\d+\s*\/\s*\d+\s*$/,'').trim();o.cat=m.cat||'Otros'}o.v[m.mes]=(o.v[m.mes]||0)+m.monto;o.t+=m.monto}
     const order=tipo==='egreso'?GORD:CAT_I,g=c=>tipo==='egreso'?grpOf(c):c;
@@ -601,6 +610,47 @@ function movForm(m){
     if(t&&!ov.classList.contains('on'))toast(INC.has(id)?'Ya está dentro del resumen de '+t:'Se suma en '+labM(mm,true)+', con el resumen de '+t);
   };
 }
+const fmtDeb=d=>d.moneda==='USD'?'US$ '+Number(d.monto).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}):fmt(d.monto);
+function rDeb(){
+  const sum=debitos.reduce((s,d)=>s+debPesos(d),0);
+  $('#debTxt').textContent=debitos.length?`Se suman como estimado en cada tarjeta hasta que suben el resumen; ahí se reemplazan por lo que cobró el banco. Hoy suman unos ${fmt(sum)} por mes.`:'Todavía no hay débitos marcados.';
+  $('#debList').innerHTML=debitos.map(d=>`<button class="row" data-deb="${esc(d.id)}"><span class="c">${esc(d.nombre)}<small>${esc(d.tarjeta)}${d.ultimo?' · último cobro '+esc(fecL(d.ultimo)):''}${d.moneda==='USD'&&d.cot?' · unos '+esc(fmt(debPesos(d))):''}</small></span><span class="m neg">${esc(fmtDeb(d))}</span></button>`).join('');
+  $('#debAdd').hidden=!canWrite;
+}
+function debForm(d){
+  const nuevo=!d;d=d||{nombre:'',tarjeta:'',monto:'',moneda:'ARS',clave:''};
+  openSheet(`<h3>${nuevo?'Nuevo débito automático':'Débito automático'}</h3><form id="df">
+  <label class="f" for="dn">Nombre</label><input class="in" id="dn" value="${esc(d.nombre)}" ${nuevo?'autofocus':''}>
+  <label class="f" for="dt">Tarjeta</label><input class="in" id="dt" list="tarjs3" value="${esc(d.tarjeta)}"><datalist id="tarjs3">${[...new Set([...TARJ,...tarjetas()])].map(t=>`<option value="${esc(t)}">`).join('')}</datalist>
+  <div class="two"><div><label class="f" for="dm">Monto por mes</label><input class="in money" id="dm" inputmode="decimal" value="${d.monto===''?'':esc(d.monto)}"></div><div><label class="f" for="dmo">Moneda</label><select class="in" id="dmo"><option value="ARS"${d.moneda!=='USD'?' selected':''}>Pesos</option><option value="USD"${d.moneda==='USD'?' selected':''}>Dólares</option></select></div></div>
+  <label class="f" for="dk">Cómo aparece en el resumen</label><input class="in" id="dk" value="${esc(d.clave||'')}" placeholder="Por ejemplo NETFLIX">
+  <p class="lbl">Cuando suben el resumen de esa tarjeta, busco ese texto y actualizo el monto.</p>
+  <p class="err" id="derr"></p>
+  <div class="acts"><button class="btn p" type="submit">Guardar</button><button class="btn" type="button" id="dcan">Cancelar</button>${nuevo?'':'<button class="btn r" type="button" id="ddel" style="margin-left:auto">Quitar</button>'}</div></form>`);
+  $('#dcan').onclick=closeSheet;
+  if(!nuevo)$('#ddel').onclick=async e=>{if(e.target.dataset.ok!=='1'){e.target.dataset.ok='1';e.target.textContent='¿Seguro? Tocá de nuevo';return}await save(()=>db.doc('planes/'+d.id).delete())};
+  $('#df').onsubmit=async e=>{e.preventDefault();
+    const n=$('#dn').value.trim(),t=$('#dt').value.trim(),monto=parseMonto($('#dm').value),mo=$('#dmo').value,k=$('#dk').value.trim()||n;
+    if(!n||!t)return $('#derr').textContent='Completá nombre y tarjeta.';
+    if(!(monto>0))return $('#derr').textContent='Poné el monto aproximado.';
+    const id=d.id||'deb-'+slug(t)+'-'+slug(n).slice(0,30);
+    const cot=d.cot||(debitos.find(x=>x.cot)||{}).cot||0;
+    await save(()=>db.doc('planes/'+id).set({...d,debito:true,nombre:n,tarjeta:t,monto,moneda:mo,clave:k,...(mo==='USD'?{cot}:{}),por:d.por||me||'',ts:Date.now()}));
+  };
+}
+// al guardar un resumen, actualiza los débitos de esa tarjeta con lo que cobró el banco
+async function actDebitos(t,p,nuestro){
+  for(const d of debitos){if(!mismaTarj(d.tarjeta,t))continue;
+    let re;try{re=new RegExp(d.clave||d.nombre,'i')}catch(e){re=new RegExp(String(d.clave||d.nombre).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i')}
+    const L=(p.consumos||[]).filter(c=>c.monto>0&&!c.cuota&&nuestro(c.titular)&&re.test(c.concepto));
+    if(!L.length)continue;
+    const usd=L.every(c=>c.dolar),monto=Math.round(L.reduce((s,c)=>s+c.monto,0)*100)/100;
+    const ars=L.map(c=>/ARS,\s*([\d.,]+)\)/i.exec(c.concepto)).find(Boolean),cot=usd&&ars?Math.round(parseMonto(ars[1])/L[0].monto):d.cot;
+    const ult=L.map(c=>c.fecha||'').sort().pop();
+    await db.doc('planes/'+d.id).set({...d,monto,moneda:usd?'USD':'ARS',...(usd&&cot?{cot}:{}),...(ult?{ultimo:ult}:{}),ts:Date.now()});
+  }
+}
+const debDeRes=(t,p,nuestro)=>debitos.filter(d=>mismaTarj(d.tarjeta,t)).map(d=>{let re;try{re=new RegExp(d.clave||d.nombre,'i')}catch(e){return null}const L=(p.consumos||[]).filter(c=>c.monto>0&&!c.cuota&&nuestro(c.titular)&&re.test(c.concepto));return L.length?d.nombre:null}).filter(Boolean);
 function planForm(p){
   const nuevo=!p;const i0=p?Math.max(1,cuotaEn(p,mes)||1):1;
   p=p||{tarjeta:'',concepto:'',monto:'',total:''};
@@ -705,7 +755,7 @@ function showReview(p=parsed){
   <div class="two" style="margin-top:8px"><div><label class="f" for="rm">Mes en que se paga</label><input class="in" type="month" id="rm" value="${esc(mp)}"></div><div><label class="f" for="rtot">Total de ustedes</label><input class="in" id="rtot" inputmode="decimal" value="${esc(nuestroTot())}"></div></div>
   ${p.total_dolares?`<p class="lbl">Además tiene US$ ${esc(p.total_dolares)} en dólares (no se suma).</p>`:''}
   <label class="chk"><input type="checkbox" id="rmov" checked> Cargar el total como egreso de ese mes</label>
-  <p class="lbl" id="rdup"></p><p class="lbl" id="rinc"></p>
+  <p class="lbl" id="rdup"></p><p class="lbl" id="rinc"></p><p class="lbl" id="rdeb"></p>
   <h2 style="font-size:17px;margin-top:12px">${cs.length} compras en cuotas</h2>
   ${cs.some(c=>c.devuelta)?'<p class="lbl">Las que el banco devolvió quedan sin tildar.</p>':''}
   ${cs.length?`<table class="rv"><tbody>${cs.map((c,i)=>`<tr><td><input type="checkbox" data-i="${i}" ${c.devuelta?'':'checked'} aria-label="Incluir"></td><td>${esc(c.concepto)}<br><span class="lbl">cuota ${esc(c.cuota)} de ${esc(c.de)}${c.de-c.cuota>0?' · faltan '+(c.de-c.cuota):' · última'}${mi.length>1?' · '+esc(nomP(c.titular).split(' ')[0]):''}${c.devuelta?' · <b class="neg">devuelta</b>':''}</span></td><td class="n">${fmt2(c.monto)}</td></tr>`).join('')}</tbody></table>`:'<p class="lbl">No encontré compras en cuotas de ustedes.</p>'}
@@ -723,6 +773,8 @@ function showReview(p=parsed){
   const showInc=()=>{const t=$('#rt').value.trim(),c=p.cierre||(p.vencimiento?fISO(enDia(p.vencimiento,-10,0)):'');const L=t&&c?movs.filter(x=>x.tarjeta&&x.compra&&x.compra<=c&&!INC.has(x.id)&&mismaTarj(x.tarjeta,t)):[];
     $('#rinc').textContent=L.length?`Este resumen ya trae ${L.length===1?'1 gasto':L.length+' gastos'} que cargaron a mano con ${t} (${fmt(L.reduce((s,x)=>s+x.monto,0))}). Al guardar dejan de sumarse aparte.`:''};
   showInc();$('#rt').addEventListener('input',showInc);
+  const showDeb=()=>{const t=$('#rt').value.trim(),D=t?debDeRes(t,p,nuestro):[];$('#rdeb').textContent=D.length?`Trae ${D.length===1?'el débito automático de':'los débitos automáticos de'} ${listar(D)}: al guardar se actualiza el monto para los meses que vienen.`:''};
+  showDeb();$('#rt').addEventListener('input',showDeb);
   showDup();$('#rt').addEventListener('input',showDup);$('#rm').addEventListener('input',showDup);$('#rmov').addEventListener('change',()=>{$('#rdup').hidden=!$('#rmov').checked});
   $('#rsave').onclick=async()=>{
     const t=$('#rt').value.trim(),mp=$('#rm').value,totp=parseMonto($('#rtot').value);
@@ -739,6 +791,7 @@ function showReview(p=parsed){
         const nota=['resumen',p.vencimiento?'vence '+fecL(p.vencimiento):'',excl?'sin '+fmt(excl)+' de '+otros.map(o=>nomP(o.nombre).split(' ')[0]).join(' y '):'',comp.length?(comp.length===1?'con 1 gasto compartido':'con '+comp.length+' gastos compartidos'):''].filter(Boolean).join(' · ');
         await db.doc('movs/res-'+slug(t)+'-'+mp).set({mes:mp,tipo:'egreso',concepto:t,monto:totp,cat:'Tarjetas',fijo:false,nota,cuenta:p.cuenta||'',...(p.vencimiento?{vence:p.vencimiento}:{}),...(p.cierre?{cierre:p.cierre}:{}),...(p.prox_cierre?{prox_cierre:p.prox_cierre}:{}),...(p.prox_vencimiento?{prox_vencimiento:p.prox_vencimiento}:{}),...(comp.length?{compartidos:comp}:{}),...(pag?{pagado:true}:{}),por:me||'',ts:Date.now()});
       }
+      try{await actDebitos(t,p,nuestro)}catch(e){console.error(e)}
       cerrarRev('Resumen guardado. Si lo vuelven a subir, no se duplica.');
     }catch(e){$('#rerr').textContent='No se pudo guardar ('+(e&&e.code||'error')+').';b.disabled=false;b.textContent='Guardar'}
   };
@@ -889,6 +942,8 @@ $('#legend').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;con
   const L=[...movsMes(mes).filter(m=>m.tipo==='egreso'),...proyMes(mes)].filter(m=>grpOf(m.cat||'Otros')===k).sort((a,b)=>b.monto-a.monto),t=L.reduce((s,m)=>s+m.monto,0);
   openSheet(`<h3><i class="dot" style="background:${colOf(k)};margin-right:8px"></i>${esc(k)} en ${esc(mName(mes))}</h3><p class="lead">${L.length} ${L.length===1?'gasto':'gastos'} por ${fmt(t)}.</p><div id="catl" style="margin-top:8px">${L.map(m=>payRow(m,'egreso')).join('')}</div><div class="acts"><button class="btn" id="catx">Cerrar</button></div>`);
   $('#catl').onclick=e=>{const t=e.target.closest('[data-tog]');if(t){togPag(t.dataset.tog);const m=movs.find(x=>x.id===t.dataset.tog);if(m)t.setAttribute('aria-pressed',pagado(m));return}listClick(e)};$('#catx').onclick=closeSheet};
+$('#debList').onclick=e=>{const b=e.target.closest('[data-deb]');if(!b||!canWrite)return;debForm(debitos.find(d=>d.id===b.dataset.deb))};
+$('#debAdd').onclick=()=>debForm();
 $('#lplan').onclick=e=>{const b=e.target.closest('[data-plan]');if(!b||!canWrite)return;planForm(planes.find(p=>p.id===b.dataset.plan))};
 $('#addplan').onclick=()=>planForm();
 $('#yrows').onclick=e=>{const b=e.target.closest('[data-mes]');if(b)goMes(b.dataset.mes)};
@@ -916,7 +971,7 @@ render();
   const done=()=>{if(got.m&&got.p){clearTimeout(timer);if(canWrite)st.hidden=true}};
   const fail=e=>{clearTimeout(timer);st.hidden=false;st.textContent='Se perdió la conexión con la base ('+(e&&e.code||'error')+'). Volvé a abrir la app.'};
   db.collection('movs').onSnapshot(s=>{movs=s.docs.map(d=>({id:d.id,...d.data()})).filter(m=>m.mes&&m.monto>=0);calcInc();programarAvisos();if(!s.metadata.fromCache){got.m=true;done()}fillDatalist();refreshNames();render()},fail);
-  db.collection('planes').onSnapshot(s=>{planes=s.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.mesUno&&p.total>0&&!p.anulada);if(!s.metadata.fromCache){got.p=true;done()}render()},fail);
+  db.collection('planes').onSnapshot(s=>{const D=s.docs.map(d=>({id:d.id,...d.data()}));planes=D.filter(p=>p.mesUno&&p.total>0&&!p.anulada);debitos=D.filter(p=>p.debito&&p.tarjeta&&p.monto>0).sort((a,b)=>a.tarjeta.localeCompare(b.tarjeta,'es')||a.nombre.localeCompare(b.nombre,'es'));if(!s.metadata.fromCache){got.p=true;done()}render()},fail);
 })();
 }
 </script>
