@@ -115,12 +115,13 @@ function leerEpe(L) {
   const cli = (L.join(' ').match(/N[uú]mero de Cliente: (\d+)/i) || [])[1] || '';
   const per = L.join(' ').match(/Desde: (\d{2}\/\d{2}\/\d{4}) Hasta: (\d{2}\/\d{2}\/\d{4})/);
   const total = (L.join(' ').match(/TOTAL \$\**([\d.]+,\d{2})/) || [])[1];
-  return { tipo: 'luz', empresa: 'EPE', cliente: cli, periodo: per ? `${per[1]} al ${per[2]}` : '', total: num(total), cuotas };
+  const px = L.join(' ').match(/vencimiento pr[oó]xima Factura: (\d{2})\/(\d{2})\/(\d{4})/i);
+  return { tipo: 'luz', empresa: 'EPE', prox_factura: px ? iso(+px[3], +px[2], +px[1]) : null, cliente: cli, periodo: per ? `${per[1]} al ${per[2]}` : '', total: num(total), cuotas };
 }
 
 function leerTarjeta(L, banco, opts) {
   const T = L.join('\n');
-  const out = { tipo: 'tarjeta', banco, marca: '', cuenta: '', titular: '', cierre: null, vencimiento: null,
+  const out = { tipo: 'tarjeta', banco, marca: '', cuenta: '', titular: '', cierre: null, vencimiento: null, prox_cierre: null, prox_vencimiento: null,
     total_pesos: null, total_dolares: 0, titulares: [], consumos: [] };
   let m;
   out.marca = (T.match(/Tarjeta Cr[eé]dito (VISA|MASTERCARD[ A-Z]*|AMEX)/i) || T.match(/(Visa Signature|Visa Platinum|Visa Gold|Visa)\b/i) || [])[1] || '';
@@ -130,13 +131,16 @@ function leerTarjeta(L, banco, opts) {
     const i = L.findIndex((l) => /CUIT Banco/i.test(l));
     if (i >= 0) out.titular = L[i + 1];
     const f = L.find((l) => /^(\d{2}-\w{3}-\d{2} ){5}\d{2}-\w{3}-\d{2}$/.test(l));
-    if (f) { const d = f.split(' ').map((x) => fechaInicio(x + ' x')?.fecha); out.cierre = d[2]; out.vencimiento = d[3]; }
+    if (f) { const d = f.split(' ').map((x) => fechaInicio(x + ' x')?.fecha); out.cierre = d[2]; out.vencimiento = d[3]; out.prox_cierre = d[4] || null; out.prox_vencimiento = d[5] || null; }
     const t = L.find((l) => /^TOTAL A PAGAR /.test(l));
     if (t) { const v = amts(t); out.total_pesos = v[0]; out.total_dolares = v[1] || 0; }
   } else if (banco === 'santafe') {
     out.cuenta = (T.match(/VENTAS \w+ \d+ (\d{6,})/) || [])[1] || '';
     if ((m = T.match(/CIERRE (\d{2}) (\w{3}) (\d{2}) VENCIMIENTO (\d{2}) (\w{3}) (\d{2})/))) {
       out.cierre = iso(anio(m[3]), mesNum(m[2]), +m[1]); out.vencimiento = iso(anio(m[6]), mesNum(m[5]), +m[4]);
+    }
+    if ((m = T.match(/Prox\.Cierre: (\d{2}) (\w{3}) (\d{2}) Prox\.Vto\.: (\d{2}) (\w{3}) (\d{2})/))) {
+      out.prox_cierre = iso(anio(m[3]), mesNum(m[2]), +m[1]); out.prox_vencimiento = iso(anio(m[6]), mesNum(m[5]), +m[4]);
     }
     const i = L.findIndex((l) => /^VENCIMIENTO SALDO \$/.test(l));
     if (i >= 0 && (m = L[i + 1].match(/^(.*?) \d{2} \w{3} \d{2} (\S+) (\S+)/))) { out.titular = m[1]; out.total_pesos = num(m[2]); out.total_dolares = num(m[3]) || 0; }
@@ -148,6 +152,11 @@ function leerTarjeta(L, banco, opts) {
       out.cierre = fechaInicio(p[0] + ' x')?.fecha; out.vencimiento = fechaInicio(p[1] + ' x')?.fecha;
       out.total_pesos = num(p[2]); out.total_dolares = num(p[3]) || 0;
     }
+    const j = L.findIndex((l) => /PR[OÓ]XIMO CIERRE PR[OÓ]XIMO VENCIMIENTO/i.test(l));
+    for (let k = j + 1; j >= 0 && k < j + 4 && k < L.length; k++) {
+      const d = L[k].split(' ').map((x) => fechaInicio(x + ' x')?.fecha);
+      if (d.length >= 4 && d.every(Boolean)) { out.prox_cierre = d[2]; out.prox_vencimiento = d[3]; break; }
+    }
     const s = L.find((l) => /^SALDO ACTUAL /.test(l));
     if (out.total_pesos == null && s) { const v = amts(s); out.total_pesos = v[0]; out.total_dolares = v[1] || 0; }
   } else if (banco === 'mp') {
@@ -157,6 +166,9 @@ function leerTarjeta(L, banco, opts) {
     const fecha = (s) => { const x = s && s.match(/(\d{1,2}) de (\w+)/); if (!x) return null; const mm = mesNum(x[2]); return iso(anioCercano(mm, +x[1], ref), mm, +x[1]); };
     out.cierre = fecha((T.match(/Cierre actual (\d{1,2} de \w+)/) || [])[1]);
     out.vencimiento = fecha((T.match(/Vencimiento actual (\d{1,2} de \w+)/) || [])[1]);
+    const pf = (s) => { const x = s && s.match(/(\d{1,2}) de (\w+)/); if (!x || !out.cierre) return null; const mm = mesNum(x[2]); const c = new Date(out.cierre + 'T12:00:00'); let y = c.getFullYear(); if (mm < c.getMonth() + 1) y++; return iso(y, mm, +x[1]); };
+    out.prox_cierre = pf((T.match(/Cierre pr[oó]ximo (\d{1,2} de \w+)/i) || [])[1]);
+    out.prox_vencimiento = pf((T.match(/Vencimiento pr[oó]ximo (\d{1,2} de \w+)/i) || [])[1]);
     const t = L.find((l) => /^Total a pagar \$/.test(l));
     if (t) { const v = amts(t); out.total_pesos = v[0]; }
     const u = t && t.match(/US\$ ([\d.]+,\d{2})/); out.total_dolares = u ? num(u[1]) : 0;

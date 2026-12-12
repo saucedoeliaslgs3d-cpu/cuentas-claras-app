@@ -180,3 +180,36 @@ window.ccLector = {
   esNuestro,
   miembros: () => miembros,
 };
+
+// ---------- funciones del teléfono: botón atrás y avisos ----------
+import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
+import { LocalNotifications } from '@capacitor/local-notifications';
+const nativo = Capacitor.isNativePlatform();
+window.ccNativo = {
+  nativo,
+  // fn devuelve true si manejó el "atrás"; si no, la app se cierra
+  onAtras(fn) { if (nativo) App.addListener('backButton', () => { if (!fn()) App.exitApp(); }); },
+  salir() { if (nativo) App.exitApp(); },
+  async permiso(pedir) {
+    if (!nativo) return 'no';
+    let p = await LocalNotifications.checkPermissions();
+    if (p.display === 'prompt' && pedir) p = await LocalNotifications.requestPermissions();
+    return p.display;
+  },
+  // lista: [{id, titulo, texto, cuando: Date}]; reemplaza todos los avisos pendientes
+  async avisos(lista) {
+    if (!nativo) return 0;
+    const pend = await LocalNotifications.getPending();
+    if (pend.notifications.length) await LocalNotifications.cancel({ notifications: pend.notifications.map((n) => ({ id: n.id })) });
+    const ahora = Date.now() + 60000;
+    const ok = lista.filter((a) => a.cuando.getTime() > ahora).slice(0, 60);
+    if (!ok.length) return 0;
+    await LocalNotifications.schedule({ notifications: ok.map((a) => ({
+      id: a.id, title: a.titulo, body: a.texto, schedule: { at: a.cuando, allowWhileIdle: true },
+      smallIcon: 'ic_stat_cc', iconColor: '#C8371E', extra: { ir: a.ir || '' },
+    })) });
+    return ok.length;
+  },
+  onAvisoTocado(fn) { if (nativo) LocalNotifications.addListener('localNotificationActionPerformed', (e) => fn((e.notification.extra || {}).ir || '')); },
+};
