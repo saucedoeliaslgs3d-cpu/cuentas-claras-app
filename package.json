@@ -12,7 +12,8 @@
     "@capacitor/android": "^7.6.11",
     "@capacitor/core": "^7.6.11",
     "@fontsource-variable/schibsted-grotesk": "^5.3.1",
-    "@supabase/supabase-js": "^2.120.0"
+    "@supabase/supabase-js": "^2.120.0",
+    "pdfjs-dist": "^3.11.174"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.6.11",

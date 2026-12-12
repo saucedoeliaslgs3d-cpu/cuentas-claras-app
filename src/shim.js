@@ -2,6 +2,8 @@
 // así el código de la página queda igual que en el artifact.
 import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { leer, esNuestro } from './lector.js';
+import { lineasDePdf } from './pdftexto.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'cc-auth' },
@@ -82,6 +84,7 @@ const db = {
 };
 
 let session = null;
+let miembros = [];
 let yo = null; // nombre del miembro (cc_miembros), sirve de id en "por"
 const user = {
   async id() { return yo; },
@@ -147,6 +150,8 @@ async function ready() {
     const st = $('#status'); st.hidden = false;
     st.textContent = 'Tu usuario no tiene acceso a estos datos. Pedile a Elias que lo revise.';
   } else yo = m.nombre;
+  const { data: ms } = await sb.from('cc_miembros').select('nombre');
+  miembros = (ms || []).map((x) => x.nombre).filter(Boolean);
   return true;
 }
 const listo = ready();
@@ -160,3 +165,18 @@ window.claude = {
   },
 };
 window.ccSalir = async () => { await sb.auth.signOut(); };
+
+// lector de PDF: pdf.js se carga recién cuando hace falta, desde los archivos de la app
+let pdfP = null;
+const pdfjs = () => pdfP ??= new Promise((ok, ko) => {
+  const sc = document.createElement('script'); sc.src = 'pdfjs/pdf.min.js';
+  sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdfjs/pdf.worker.min.js'; ok(window.pdfjsLib); };
+  sc.onerror = () => { pdfP = null; ko(new Error('No se pudo cargar el lector de PDF.')); };
+  document.head.appendChild(sc);
+});
+window.ccLector = {
+  lineas: async (data) => lineasDePdf(await pdfjs(), data),
+  leer: (lineas) => leer(lineas),
+  esNuestro,
+  miembros: () => miembros,
+};
