@@ -2,8 +2,15 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Cuentas claras</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cuentas">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link href="fonts.css" rel="stylesheet">
 <meta name="theme-color" content="#e7e4df" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171513" media="(prefers-color-scheme: dark)">
@@ -15,6 +22,7 @@
 --c5:light-dark(#ee7fac,#e24d8b);--c6:light-dark(#008a17,#0aac23);--c7:light-dark(#6a4ce2,#9887ef);--c8:light-dark(#a29d95,#6f6a63)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+@media (display-mode: standalone){body{padding-top:env(safe-area-inset-top)}}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(92px + env(safe-area-inset-bottom));font-variant-numeric:tabular-nums}
 .wrap{max-width:760px;margin:0 auto;padding:0 14px}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -780,6 +788,11 @@ function atras(){
   ultAtras=Date.now();toast('Tocá atrás otra vez para salir');return true;
 }
 NAT.onAtras(atras);
+// versión web: service worker para instalarla y recibir avisos; enlaces de los avisos
+if(!NAT.nativo&&'serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+const irPorAviso=ir=>{if(!ir)return;if(ir.startsWith('mes:'))irA('mes',ir.slice(4));else if(ir==='tar')irA('tar')};
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>irPorAviso((e.data||{}).ir||''));
+{const h=decodeURIComponent(location.hash.slice(1));if(h){history.replaceState(null,'',location.pathname);setTimeout(()=>irPorAviso(h),0)}}
 NAT.onAvisoTocado(ir=>{if(ir.startsWith('mes:'))irA('mes',ir.slice(4));else if(ir==='tar')irA('tar')});
 
 // ---------- avisos en el celu ----------
