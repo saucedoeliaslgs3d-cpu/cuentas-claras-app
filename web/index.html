@@ -173,6 +173,8 @@ h2.head{display:block;font-size:clamp(28px,8vw,40px);line-height:1.05;letter-spa
 .tick[aria-pressed=true]::before{content:"✓";background:var(--ok);border-color:var(--ok)}
 .tick.est::before{border-style:dashed;border-color:var(--line)}
 .tag{font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;background:var(--soft);margin-left:6px;white-space:nowrap}
+.banner{border-left:5px solid var(--red);padding:12px 14px}.banner h2{font-size:16px;margin:0 0 4px;padding-right:40px}.banner .x{position:absolute;top:4px;right:4px;font-size:18px}.banner{position:relative}
+.banner .bi{display:flex;width:100%;gap:10px;justify-content:space-between;align-items:baseline;text-align:left;border:0;border-top:1px solid var(--line);background:none;padding:9px 0;font:inherit;color:inherit;min-height:44px}.banner .bi:first-of-type{border-top:0}.banner .bi b{white-space:nowrap}.banner .bi small{display:block;color:var(--mut);font-size:13px}
 .tag.late{background:color-mix(in srgb,var(--red) 14%,var(--panel));color:var(--red)}
 .nrow{display:flex;align-items:baseline;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .nrow:first-child{border-top:0}
@@ -201,6 +203,7 @@ h2.head{display:block;font-size:clamp(28px,8vw,40px);line-height:1.05;letter-spa
 <header><h1 id="vtit">Cuentas claras</h1>
 <div class="yr-nav"><button class="ib" id="prev" aria-label="Año anterior">‹</button><b id="ylab2">—</b><button class="ib" id="next" aria-label="Año siguiente">›</button></div></header>
 <p class="note" id="status">Conectando con la base compartida…</p>
+<div class="card banner" id="banner" hidden></div>
 <div class="strip" id="strip" role="tablist" aria-label="Meses"></div>
 
 <section id="v-mes">
@@ -339,7 +342,7 @@ function render(){
   $('#strip').hidden=!(view==='mes'||view==='tar');
   $('#fab').hidden=!canWrite||view==='anio'||view==='hoja';
   $('#fab').textContent=view==='tar'?'Cuota':'Cargar';
-  rStrip();
+  rStrip();rBanner();
   if(view==='mes')rMes();else if(view==='tar')rTar();else if(view==='anio')rAnio();else rHoja();
 }
 function rStrip(){
@@ -765,6 +768,27 @@ function pagoTarj(t,f){
 function calcInc(){INC=new Map();for(const m of movs){if(!m.tarjeta||!m.compra)continue;const r=resDe(m.tarjeta).find(r=>m.compra<=cierreDe(r));if(r)INC.set(m.id,r.id)}}
 const incTxt=m=>{if(!esRes(m))return '';let n=0;for(const v of INC.values())if(v===m.id)n++;return n?'incluye '+n+(n===1?' gasto cargado':' gastos cargados')+' a mano':''};
 
+// ---------- cartel de arriba: lo que vence pronto y los resúmenes que faltan ----------
+function pendientes(){
+  const out=[],hasta=fISO(enDia(hoyISO,7)),desde=fISO(enDia(hoyISO,-31));
+  for(const m of movs){if(m.tipo!=='egreso'||m.tarjeta||pagado(m)||INC.has(m.id))continue;const v=vencISO(m);if(!v||v<desde||v>hasta)continue;
+    const dd=Math.round((enDia(v,0)-enDia(hoyISO,0))/864e5);
+    out.push({k:'v|'+m.id+'|'+v,ord:v,t:m.concepto,sub:dd<0?'venció el '+fecL(v):dd===0?'vence hoy':dd===1?'vence mañana':'vence el '+fecL(v),late:dd<0,monto:m.monto,ir:'mes:'+m.mes})}
+  for(const c of cierresPend())if(c.cierre<hoyISO)out.push({k:'c|'+c.tarjeta+'|'+c.cierre,ord:c.cierre,t:c.tarjeta,sub:(c.est?'debería haber cerrado cerca del ':'cerró el ')+fecL(c.cierre)+' · falta subir el resumen',ir:'tar'});
+  return out.sort((a,b)=>(b.late?1:0)-(a.late?1:0)||a.ord.localeCompare(b.ord));
+}
+const firmaB=P=>P.map(x=>x.k).join(',');
+function rBanner(){
+  const b=$('#banner');if(!b)return;
+  const P=movs.length?pendientes():[];let oc='';try{oc=localStorage.getItem('cc-banner-oculto')||''}catch(e){}
+  if(!P.length||oc===hoyISO+'#'+firmaB(P)){b.hidden=true;return}
+  const V=P.slice(0,5),n=P.length,late=P.filter(x=>x.late).length;
+  b.hidden=false;
+  b.innerHTML=`<button class="ib x" type="button" data-bx aria-label="Ocultar hasta mañana">✕</button><h2>${late?(late===1?'1 cosa vencida':late+' cosas vencidas')+(n>late?' y '+(n-late)+' por vencer':''):(n===1?'1 cosa para tener en cuenta':n+' cosas para tener en cuenta')}</h2>`+
+    V.map(x=>`<button class="bi" type="button" data-ir="${esc(x.ir)}"><span>${esc(x.t)}<small${x.late?' class="neg"':''}>${esc(x.sub)}</small></span>${x.monto?`<b class="neg">${fmt(x.monto)}</b>`:''}</button>`).join('')+
+    (n>5?`<p class="lbl" style="margin:6px 0 0">Y ${n-5} más en ¿Qué falta pagar?</p>`:'');
+}
+
 // ---------- navegación ----------
 const VTIT={mes:'Mes',anio:'Año',hoja:'Planilla',tar:'Cuotas y resúmenes'};
 let hist=[];
@@ -832,15 +856,23 @@ function rAvisos(){
   const cp=cierresPend().filter(c=>c.cierre<hoyISO);
   $('#avCierres').innerHTML=cp.length?cp.map(c=>`<p class="lead" style="margin:4px 0"><b>${esc(c.tarjeta)}</b> ${c.est?'debería haber cerrado cerca del '+esc(fecL(c.cierre)):'cerró el '+esc(fecL(c.cierre))}. Falta subir el resumen.</p>`).join(''):'';
   $('#avOnW').hidden=!NAT.nativo;$('#avOn').checked=avisosOn();
-  const prox=NAT.nativo&&avisosOn()?armarAvisos().filter(a=>a.cuando>Date.now()).slice(0,5):[];
+  const prox=!NAT.nativo||avisosOn()?armarAvisos().filter(a=>a.cuando>Date.now()).slice(0,5):[];
+  if(!NAT.nativo){const L=[],lim=fISO(enDia(hoyISO,30));
+    for(const m of movs){if(m.tipo!=='egreso'||m.tarjeta||pagado(m)||INC.has(m.id))continue;const v=vencISO(m);if(v&&v>=hoyISO&&v<=lim)L.push([v,'vence '+m.concepto+' · '+fmt(m.monto)])}
+    for(const c of cierresPend())if(c.cierre>=hoyISO&&c.cierre<=lim)L.push([c.cierre,(c.est?'cierra más o menos ':'cierra ')+c.tarjeta]);
+    L.sort((a,b)=>a[0].localeCompare(b[0]));
+    $('#avList').innerHTML=L.slice(0,8).map(([d,t])=>`<li>${esc(fecL(d))} · ${esc(t)}</li>`).join('');
+    $('#avEstado').textContent=L.length?'Lo que viene en los próximos 30 días. En esta versión no llegan notificaciones: se ve acá y en el cartel de arriba.':'No hay nada para los próximos 30 días.';
+    return}
   $('#avList').innerHTML=prox.map(a=>`<li>${esc(a.cuando.getDate()+'/'+(a.cuando.getMonth()+1))} · ${esc(a.titulo)}</li>`).join('');
-  $('#avEstado').textContent=NAT.nativo?(avEst||(prox.length?'Próximos avisos:':'')):'Los avisos funcionan en la app del celu.';
-  $('#avCard').hidden=!NAT.nativo&&!cp.length;
+  $('#avEstado').textContent=NAT.nativo?(avEst||(prox.length?'Próximos avisos:':'')):(prox.length?'Lo próximo para tener en cuenta (en esta versión no llegan notificaciones; se ve acá y en el cartel de arriba):':'No hay nada próximo para tener en cuenta.');
 }
 
 // ---------- eventos ----------
 const goMes=k=>irA(view==='tar'?'tar':'mes',k);
 $('#back').onclick=volver;
+$('#banner').onclick=e=>{if(e.target.closest('[data-bx]')){try{localStorage.setItem('cc-banner-oculto',hoyISO+'#'+firmaB(pendientes()))}catch(x){}rBanner();toast('Listo, vuelve a aparecer mañana o si hay algo nuevo');return}
+  const b=e.target.closest('[data-ir]');if(b)irPorAviso(b.dataset.ir)};
 $('#avOn').onchange=e=>{try{localStorage.setItem('cc-avisos',e.target.checked?'si':'no')}catch(x){}programarAvisos(true)};
 $('#prev').onclick=()=>{mes=addM(mes,-12);render()};
 $('#next').onclick=()=>{mes=addM(mes,12);render()};
